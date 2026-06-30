@@ -1,0 +1,158 @@
+@page "/PrivateChat/{RecipientId:int}/{Name}/{FromFilmId:int?}"
+@using Api_Blazor.ApiRequest.Model
+@inject UserSession Session
+@inject Api_Blazor.ApiRequest.RequestApi ApiService
+@inject  Api_Blazor.ApiRequest.ChatService ChatService
+@inject ApiSettings ApiSettings
+@inject NavigationManager Nav
+@implements IAsyncDisposable
+
+<div class="container mt-5">
+    <div class="d-flex align-items-center justify-content-between mb-4 bg-white p-3 shadow-sm rounded border-start border-primary border-4">
+        <div class="d-flex align-items-center">
+            <button class="btn btn-outline-secondary btn-sm me-2" @onclick='() => Nav.NavigateTo("/Films")'>
+                <i class="bi bi-grid"></i> К каталогу
+            </button>
+            @if (FromFilmId.HasValue)
+            {
+                <button class="btn btn-outline-primary btn-sm me-3" @onclick='() => Nav.NavigateTo($"/FilmDetail/{FromFilmId}")'>
+                    <i class="bi bi-film"></i> К фильму
+                </button>
+            }
+            <div>
+                <h4 class="mb-0 fw-bold text-dark">@Name</h4>
+                <div class="d-flex align-items-center">
+                    <span class="badge bg-success rounded-circle me-1" style="width: 8px; height: 8px;"> </span>
+                    <small class="text-muted">онлайн</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow border-0">
+        <div class="card-body bg-light" style="height: 500px; overflow-y: auto;">
+            @if (ChatService.ChatMessages == null || !ChatService.ChatMessages.Any())
+            {
+                <div class="text-center text-muted mt-5">
+                    <i class="bi bi-chat-dots fs-1"></i>
+                    <p>Сообщений пока нет. Напишите первым!</p>
+                </div>
+            }
+            else
+            {
+                @foreach (var msg in ChatService.ChatMessages)
+                {
+                    <div class="mb-3 d-flex @(msg.id_Sender == Session.UserId ? "justify-content-end" : "justify-content-start")">
+                        <div class="p-3 rounded shadow-sm @(msg.id_Sender == Session.UserId ? "bg-primary text-white" : "bg-white text-dark")" style="max-width: 75%; position: relative;">
+                            
+                            @if (!string.IsNullOrEmpty(msg.ImageUrl))
+                            {
+                                <img src="@ApiSettings.ToAbsolute(msg.ImageUrl)"
+                                     class="img-fluid rounded mb-2" 
+                                     style="max-height: 250px; display: block;" />
+                            }
+
+                            <p class="mb-1 text-break">@msg.Content</p>
+                            
+                            <div style="font-size: 0.65rem; opacity: 0.7;" class="text-end">
+                                @msg.Timestamp.ToLocalTime().ToString("HH:mm")
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+        
+        <div class="card-footer bg-white p-3">
+            <div class="input-group">
+                <label class="btn btn-light border" for="fileInputPriv">
+                    <i class="bi bi-image"></i> 🖼️
+                </label>
+                <InputFile id="fileInputPriv" OnChange="e => selectedImage = e.File" hidden />
+                
+                <input type="text" class="form-control" 
+                       placeholder="Напишите сообщение..." 
+                       @bind="newMessage" 
+                       @bind:event="oninput"
+                       @onkeyup="HandleKeyUp" />
+                
+                <button class="btn btn-primary" @onclick="SendPrivateMessage" disabled="@(string.IsNullOrWhiteSpace(newMessage) && selectedImage == null)">
+                    Отправить
+                </button>
+            </div>
+
+            @if (selectedImage != null)
+            {
+                <div class="small text-success mt-2 d-flex align-items-center justify-content-between bg-light p-2 rounded">
+                    <span><i class="bi bi-file-earmark-check"></i> Выбрано: @selectedImage.Name</span>
+                    <button type="button" class="btn-close" @onclick="() => selectedImage = null"></button>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+
+
+@code {
+    [Parameter] public int RecipientId { get; set; }
+    [Parameter] public string Name { get; set; }
+    [Parameter] public int? FromFilmId { get; set; }
+    private string newMessage = "";
+    private IBrowserFile? selectedImage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ChatService.OnMessageReceived -= HandleUpdate;
+        ChatService.OnMessageReceived += HandleUpdate;
+        await LoadChatHistory();
+        await ChatService.Connect(null, Session.UserId, RecipientId);
+        
+        var history = await ApiService.GetMessagesAsync(null, RecipientId, Session.UserId);
+        if (history.status && history.data != null)
+        {
+            ChatService.ChatMessages.Clear();
+            ChatService.ChatMessages.AddRange(history.data);
+            StateHasChanged();
+        }
+    }
+
+private async Task LoadChatHistory()
+{
+    var res = await ApiService.GetMessagesAsync(null, RecipientId, Session.UserId);
+        
+    if (res.status && res.data != null)
+    {
+        ChatService.ChatMessages = res.data;
+        await InvokeAsync(StateHasChanged); 
+    }
+}
+
+
+    private async Task SendPrivateMessage()
+    {
+        if(string.IsNullOrWhiteSpace(newMessage) && selectedImage == null) return;
+        var res = await ApiService.SendMessageAsync(newMessage, selectedImage, null, RecipientId, Session.UserId);
+        if (res.status)
+        {
+            newMessage = "";
+            selectedImage = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleKeyUp(KeyboardEventArgs e)
+    {
+        if(e.Key == "Enter") await SendPrivateMessage();
+    }
+
+    private void HandleUpdate() =>
+        InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        ChatService.OnMessageReceived -=HandleUpdate;
+        await ChatService.DisposeAsync();
+    }
+
+}

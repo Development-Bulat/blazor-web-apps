@@ -1,0 +1,83 @@
+@page "/Profile"
+@using Api_Blazor.ApiRequest.Model
+@using Api_Blazor 
+@inject Api_Blazor.ApiRequest.RequestApi ApiService
+@inject NavigationManager Nav
+@inject UserSession Session  
+
+<div class="container mt-5">
+    <div class="card shadow border-0">
+        <div class="card-header bg-info text-white d-flex justify-content-between align-items-center p-3">
+            <h4 class="mb-0">Мой профиль</h4>
+            <div class="d-flex gap-2">
+                <button class="btn btn-light btn-sm fw-bold shadow-sm" @onclick='() => Nav.NavigateTo("/Films")'>
+                    <i class="bi bi-film"></i> К фильмам
+                </button>
+                <button class="btn btn-light btn-sm shadow-sm" @onclick="HandleLogout">Выход</button>
+            </div>
+        </div>
+        <div class="card-body p-4">
+            @if (isLoading)
+            {
+                <div class="text-center py-5">
+                    <div class="spinner-border text-info" role="status"></div>
+                </div>
+            }
+            else if (profile != null)
+            {
+                <div class="mb-4">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Имя</label>
+                    <div class="h5 border-bottom pb-2">@profile.name</div>
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label small fw-bold text-muted text-uppercase">Email</label>
+                    <div class="h5 border-bottom pb-2">@profile.email</div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase">О себе</label>
+                    <div class="bg-light p-3 rounded border">
+                        @(string.IsNullOrEmpty(profile.description) ? "Информация не заполнена" : profile.description)
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private GetMyProfileContainer? profile;
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var currentId = Session.UserId;
+
+        if (currentId > 0)
+        {
+            var res = await ApiService.GetMyProfileAsync(currentId);
+            
+            if (res != null && res.status)
+            {
+                profile = res.data;
+            }
+            else
+            {
+                Nav.NavigateTo("/Login");
+            }
+        }
+        else
+        {
+            Nav.NavigateTo("/Login");
+        }
+        
+        isLoading = false;
+    }
+
+    private void HandleLogout()
+    {
+        Session.UserId = 0; 
+        Nav.NavigateTo("/Login");
+    }
+}

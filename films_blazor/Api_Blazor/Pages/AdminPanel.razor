@@ -1,0 +1,188 @@
+@page "/AdminPanel"
+@using Api_Blazor.ApiRequest.Model
+@inject Api_Blazor.ApiRequest.RequestApi ApiService
+@inject NavigationManager Nav
+@inject UserSession Session 
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 class="fw-bold"><i class="bi bi-shield-lock-fill text-primary"></i> Панель Администратора</h2>
+        <div class="d-flex gap-2">
+            <button class="btn btn-info btn-sm fw-bold text-white shadow-sm px-3" 
+                    @onclick='() => Nav.NavigateTo("/Films")'>
+                <i class="bi bi-film me-1"></i> К фильмам
+            </button>
+            
+            <button class="btn btn-outline-dark btn-sm shadow-sm" @onclick="HandleLogout">
+                <i class="bi bi-box-arrow-right"></i> Выход
+            </button>
+        </div>
+    </div>
+
+    
+    <div class="card shadow-sm mb-5 border-primary">
+        <div class="card-header bg-primary text-white fw-bold">
+            <i class="bi bi-person-plus-fill"></i> Добавить нового пользователя
+        </div>
+        <div class="card-body bg-light">
+            <div class="row g-2">
+                <div class="col-md-3">
+                    <label class="small fw-bold text-muted">Имя</label>
+                    <input class="form-control form-control-sm" @bind="newUser.Name" placeholder="Иван Иванов" />
+                </div>
+                <div class="col-md-3">
+                    <label class="small fw-bold text-muted">Email</label>
+                    <input class="form-control form-control-sm" @bind="newUser.Email" placeholder="example@mail.com" />
+                </div>
+                <div class="col-md-2">
+                    <label class="small fw-bold text-muted">Пароль</label>
+                    <input type="password" class="form-control form-control-sm" @bind="newUser.Password" placeholder="******" />
+                </div>
+                <div class="col-md-2">
+                    <label class="small fw-bold text-muted">Роль</label>
+                    <select class="form-select form-select-sm" @bind="newUser.SelectedRoleId">
+                        <option value="1">User (Пользователь)</option>
+                        <option value="2">Admin (Админ)</option>
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <button class="btn btn-primary btn-sm w-100 shadow-sm fw-bold" @onclick="HandleCreate" disabled="@isProcessing">
+                        @if(isProcessing) { <span class="spinner-border spinner-border-sm"></span> }
+                        else { <span><i class="bi bi-plus-lg"></i> Создать</span> }
+                    </button>
+                </div>
+                <div class="col-md-12 mt-2">
+                    <label class="small fw-bold text-muted">Описание</label>
+                    <textarea class="form-control form-control-sm" @bind="newUser.Description" placeholder="Краткая информация о пользователе..." rows="2"></textarea>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h3 class="mb-3 fw-bold text-secondary">Список пользователей</h3>
+
+    @if (users == null)
+    {
+        <div class="text-center p-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2 text-muted">Загрузка данных и проверка прав...</p>
+        </div>
+    }
+    else if (!users.Any())
+    {
+        <div class="alert alert-info text-center shadow-sm">
+            <i class="bi bi-info-circle me-2"></i> Пользователи пока не созданы.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive shadow-sm rounded border">
+            <table class="table table-hover align-middle mb-0 bg-white">
+                <thead class="table-dark">
+                    <tr>
+                        <th class="ps-3" style="width: 60px">ID</th>
+                        <th>Имя</th>
+                        <th>Email</th>
+                        <th>Роль</th>
+                        <th>Описание</th>
+                        <th class="text-end pe-4">Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in users)
+                    {
+                        <tr>
+                            <td class="ps-3 text-muted">@user.id_User</td>
+                            <td class="fw-bold text-primary">@user.Name</td>
+                            <td>@user.Email</td>
+                            <td>
+                                <span class="badge @(user.id_Role == 2 ? "bg-warning text-dark" : "bg-secondary") shadow-sm">
+                                    <i class="bi @(user.id_Role == 2 ? "bi-shield-shaded" : "bi-person") me-1"></i>
+                                    @(user.id_Role == 2 ? "Admin" : "User")
+                                </span>
+                            </td>
+                            <td class="text-truncate" style="max-width: 250px;" title="@user.Description">
+                                @(string.IsNullOrEmpty(user.Description) ? "—" : user.Description)
+                            </td>
+                            <td class="text-end pe-3">
+                                <button class="btn btn-primary btn-sm me-2 shadow-sm fw-bold" 
+                                        @onclick='() => Nav.NavigateTo($"/UserEdit/{user.id_User}")'>
+                                    <i class="bi bi-pencil-square"></i> Изменить
+                                </button>
+                                <button class="btn btn-danger btn-sm shadow-sm fw-bold" 
+                                        @onclick="() => HandleDelete(user.id_User)"
+                                        disabled="@(user.id_User == Session.UserId)">
+                                    <i class="bi bi-trash3-fill"></i> Удалить
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<UserDataShort>? users; 
+    private CreateNewUser newUser = new() { SelectedRoleId = 1 };
+    private bool isProcessing = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.UserId <= 0) 
+        {
+            Nav.NavigateTo("/Login");
+            return;
+        }
+        
+        var checkProfile = await ApiService.GetMyProfileAsync(Session.UserId);
+        
+        if (checkProfile?.status == true && checkProfile.data?.roleId == 2)
+        {
+            await LoadUsers();
+        }
+        else
+        {
+            Nav.NavigateTo("/Profile");
+        }
+    }
+
+    private async Task LoadUsers()
+    {
+        var res = await ApiService.GetAllUsersAsync(Session.UserId);
+        users = res?.status == true ? (res.data?.users ?? new()) : new();
+    }
+
+    private async Task HandleCreate()
+    {
+        if (string.IsNullOrWhiteSpace(newUser.Name) || string.IsNullOrWhiteSpace(newUser.Email)) return;
+
+        isProcessing = true;
+        var res = await ApiService.CreateNewUserAsync(newUser, Session.UserId);
+        
+        if (res?.status == true)
+        {
+            newUser = new CreateNewUser { SelectedRoleId = 1 };
+            await LoadUsers(); 
+        }
+        isProcessing = false;
+    }
+
+    private async Task HandleDelete(int id)
+    {
+        if (id == Session.UserId) return;
+
+        var res = await ApiService.DeleteUserAsync(id, Session.UserId);
+        if (res?.status == true)
+        {
+            await LoadUsers(); 
+        }
+    }
+
+    private void HandleLogout()
+    {
+        Session.UserId = 0;
+        Nav.NavigateTo("/Login");
+    }
+}

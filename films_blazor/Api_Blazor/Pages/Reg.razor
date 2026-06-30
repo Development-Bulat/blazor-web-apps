@@ -1,0 +1,94 @@
+@page "/Reg"
+@using Api_Blazor.ApiRequest.Model
+@inject Api_Blazor.ApiRequest.RequestApi ApiService
+@inject UserSession Session
+@inject NavigationManager Nav
+
+<div class="container mt-5" style="max-width: 450px;">
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <h3 class="card-title text-center mb-4">Регистрация</h3>
+
+            <div class="mb-3">
+                <label class="form-label">Имя</label>
+                <input type="text" class="form-control" @bind="regModel.Name" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Email</label>
+                <input type="email" class="form-control" @bind="regModel.Email" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">О себе</label>
+                <textarea class="form-control" @bind="regModel.Description" rows="2"></textarea>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Пароль</label>
+                <input type="password" class="form-control" @bind="regModel.Password" />
+            </div>
+
+            <button class="btn btn-success w-100" @onclick="HandleRegister" disabled="@isSubmitting">
+                @if (isSubmitting)
+                {
+                    <span class="spinner-border spinner-border-sm"></span>
+                }
+                else
+                {
+                    <span>Зарегистрироваться</span>
+                }
+            </button>
+
+            @if (!string.IsNullOrEmpty(statusMessage))
+            {
+                <div class="alert mt-3 @(isError ? "alert-danger" : "alert-success")">
+                    @statusMessage
+                </div>
+            }
+
+            <div class="text-center mt-3">
+                <a href="/Login" class="text-decoration-none">Уже есть аккаунт? Войти</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private RegNewUser regModel = new();
+    private string? statusMessage;
+    private bool isError;
+    private bool isSubmitting;
+
+    private async Task HandleRegister()
+    {
+        if (string.IsNullOrEmpty(regModel.Email) || string.IsNullOrEmpty(regModel.Password))
+        {
+            isError = true;
+            statusMessage = "Заполните Email и Пароль";
+            return;
+        }
+
+        isSubmitting = true;
+        statusMessage = null;
+
+        var result = await ApiService.RegUserAsync(regModel);
+
+        if (result.status)
+        {
+            isError = false;
+            statusMessage = "Регистрация прошла успешно! Добро пожаловать!";
+            await Task.Delay(2000);
+            Session.UserId = result.data.userId; 
+            Session.RoleId = result.data.roleId;
+            Nav.NavigateTo("/Films");
+        }
+        else
+        {
+            isError = true;
+            statusMessage = result.message;
+        }
+
+        isSubmitting = false;
+    }
+}

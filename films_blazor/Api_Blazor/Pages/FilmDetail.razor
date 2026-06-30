@@ -1,0 +1,279 @@
+@page "/FilmDetail/{Id:int}"
+@using Api_Blazor.ApiRequest.Model
+@using Microsoft.AspNetCore.Components.Forms
+@inject UserSession Session
+@inject Api_Blazor.ApiRequest.RequestApi ApiService
+@inject Api_Blazor.ApiRequest.ChatService ChatService
+@inject ApiSettings ApiSettings
+@inject NavigationManager Nav
+@implements IAsyncDisposable
+
+<div class="container mt-5">
+    @if (film == null)
+    {
+        <div class="text-center p-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2 text-muted">Загрузка...</p>
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-lg border-0 mb-4">
+            <div class="row g-0">
+                <div class="col-md-4 bg-dark d-flex align-items-center justify-content-center">
+                    <img src="@film.ImageUrl" class="img-fluid rounded-start" style="max-height: 500px; object-fit: contain;">
+                </div>
+                
+                <div class="col-md-8">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between">
+                            <h2 class="fw-bold">@film.Name</h2>
+                            <span class="badge bg-warning text-dark fs-5">★ @film.Rating.ToString("0.0")</span>
+                        </div>
+                        
+                        @if (Session.RoleId == 2)
+                        {
+                            <div class="mt-2 mb-3">
+                                <button class="btn btn-warning btn-sm me-2 fw-bold" @onclick="OpenEditModal">
+                                    <i class="bi bi-pencil-square"></i> Редактировать
+                                </button>
+                                <button class="btn btn-danger btn-sm fw-bold" @onclick="HandleDelete">
+                                    <i class="bi bi-trash"></i> Удалить фильм
+                                </button>
+                            </div>
+                        }
+
+                        <p class="text-muted">
+                            <span class="badge bg-info text-dark me-2">@film.GenreName</span>
+                            <span>@film.ReleaseDate.ToString("dd.MM.yyyy'г.'")</span>
+                        </p>
+
+                        <h5 class="mt-4 fw-bold">Описание:</h5>
+                        <p class="text-muted">@film.Description</p>
+
+                        <button class="btn btn-outline-secondary mt-5" @onclick='() => Nav.NavigateTo("/Films")'>
+                            Назад в каталог
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0 mb-5">
+            <div class="card-header bg-white py-3">
+                <h5 class="mb-0 fw-bold">Обсуждение фильма</h5>
+            </div>
+            
+            <div class="card-body bg-light" style="height: 400px; overflow-y: auto;">
+                @foreach (var msg in ChatService.ChatMessages)
+                {
+                    <div class="mb-3 d-flex @(msg.id_Sender == Session.UserId ? "justify-content-end" : "justify-content-start")">
+                        <div class="p-3 rounded shadow-sm @(msg.id_Sender == Session.UserId ? "bg-primary text-white" : "bg-white")" style="max-width: 70%;">
+                            <div class="fw-bold mb-1" 
+                                 style="font-size: 0.8rem; cursor: pointer; text-decoration: underline;" 
+                                 @onclick="() => GoToPrivate(msg.id_Sender, msg.SenderName)">
+                                @msg.SenderName
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(msg.ImageUrl))
+                            {
+                                <img src="@ApiSettings.ToAbsolute(msg.ImageUrl)"
+                                     class="img-fluid rounded mb-2" 
+                                     style="max-height: 200px; display: block;" 
+                                     alt="Изображение сообщения" />
+                            }
+                            <p class="mb-1 text-break">@msg.Content</p>
+                            <div style="font-size: 0.7rem; opacity: 0.7;" class="text-end">
+                                @msg.Timestamp.ToLocalTime().ToString("t")
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+
+
+            <div class="card-footer bg-white p-3">
+                <div class="input-group">
+                    <label class="btn btn-outline-secondary d-flex align-items-center justify-content-center" 
+                           for="fileInput" style="width: 42px; height: 38px; cursor: pointer;">
+                        <span style="font-size: 1.2rem;">🖼️</span> 
+                    </label>
+                    
+                    <InputFile id="fileInput" OnChange="e => selectedImage = e.File" hidden />
+    
+                    <input type="text" class="form-control" placeholder="Написать комментарий..." @bind="newMessage" @bind:event="oninput" @onkeyup="HandleKeyUp"/>
+                    <button type="button" class="btn btn-primary" @onclick="SendComment"
+                            disabled="@(string.IsNullOrWhiteSpace(newMessage) && selectedImage == null)">Отправить</button>
+                </div>
+
+                @if (selectedImage != null) 
+                { 
+                    <div class="small text-success mt-2 d-flex justify-content-between align-items-center bg-light p-2 rounded">
+                        <span><i class="bi bi-file-earmark-check"></i> Выбрано: @selectedImage.Name</span>
+                        <button type="button" class="btn-close" style="font-size: 0.6rem;" @onclick="() => selectedImage = null"></button>
+                    </div> 
+                }
+            </div>
+        </div>
+    } 
+</div>
+
+
+@if (showEditModal)
+{
+    <div class="modal fade show d-block" style="background: rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content shadow-lg">
+                <div class="modal-header bg-warning">
+                    <h5 class="modal-title fw-bold">Редактирование фильма</h5>
+                    <button type="button" class="btn-close" @onclick="CloseEditModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Название</label>
+                            <input class="form-control" @bind="editModel.Name" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Рейтинг</label>
+                            <input type="number" step="0.1" class="form-control" @bind="editModel.Rating" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Дата выхода</label>
+                            <input type="date" class="form-control" @bind="editModel.ReleaseDate" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Жанр</label>
+                            <select class="form-select" @bind="editModel.id_Genre">
+                                <option value="1">Боевик</option>
+                                <option value="2">Комедия</option>
+                                <option value="3">Драма</option>
+                                <option value="4">Фантастика</option>
+                                <option value="5">Ужасы</option>
+                            </select>
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label small fw-bold">URL Постера</label>
+                            <input class="form-control" @bind="editModel.imageUrl" />
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label small fw-bold">Описание</label>
+                            <textarea class="form-control" rows="4" @bind="editModel.Description"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CloseEditModal">Отмена</button>
+                    <button class="btn btn-success fw-bold" @onclick="HandleUpdate">Сохранить изменения</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+@code {
+    [Parameter] public int Id { get; set; }
+    private GetFilmByIdContainer? film;
+    private bool showEditModal = false;
+    CreateEditFilm editModel = new();
+    
+    private string newMessage = "";
+    private IBrowserFile? selectedImage;
+    
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadFilm();
+
+        ChatService.OnMessageReceived += HandleMessageReceived;
+        await ChatService.Connect(filmId: Id, currentUserId: Session.UserId, recipientId: null);
+        var history = await ApiService.GetMessagesAsync(filmId: Id, recipientId: null, currentUserId: Session.UserId);
+        if (history.status)
+        {
+            ChatService.ChatMessages.Clear();
+            ChatService.ChatMessages.AddRange(history.data);
+        }
+    }
+
+    private async Task SendComment()
+    {
+        if (string.IsNullOrWhiteSpace(newMessage) && selectedImage == null) return;
+        var res = await ApiService.SendMessageAsync(newMessage, selectedImage, Id, null, Session.UserId);
+        if (res.status && res.data != null)
+        {
+            newMessage = string.Empty;
+            selectedImage = null;
+            StateHasChanged(); 
+        }
+    }
+
+    private void HandleMessageReceived() => InvokeAsync(StateHasChanged);
+    
+    public async ValueTask DisposeAsync()
+    {
+        ChatService.OnMessageReceived -= HandleMessageReceived;
+        await ChatService.DisposeAsync();
+    }
+
+    
+    private  async Task LoadFilm()
+    {
+        var res = await ApiService.GetFilmByIdAsync(Id);
+        if (res?.status == true)
+        {
+            film = res.data;
+        }
+        else
+        {
+            Nav.NavigateTo("/Films");
+        }
+    }
+
+    private void OpenEditModal()
+    {
+        editModel = new CreateEditFilm
+        {
+            Name = film.Name,
+            Description = film.Description,
+            id_Genre = film.id_Genre,
+            ReleaseDate = film.ReleaseDate,
+            Rating = Math.Round(film.Rating, 1),
+            imageUrl = film.ImageUrl
+        };
+        showEditModal = true;
+    }
+    
+    private void CloseEditModal() => showEditModal = false;
+
+    private async Task HandleUpdate()
+    {
+        editModel.ReleaseDate = DateTime.SpecifyKind(editModel.ReleaseDate, DateTimeKind.Utc);
+        var res = await ApiService.UpdateFilmAsync(editModel, Id, Session.UserId);
+        if(res.status)
+        {
+            await LoadFilm();
+            showEditModal = false;
+        }
+    }
+    
+    private async Task HandleDelete()
+    {
+            var res = await ApiService.DeleteFilmAsync(Id, Session.UserId);
+            if (res.status) Nav.NavigateTo("/Films");
+    }
+
+    private void GoToPrivate(int senderId, string senderName)
+    {
+        if (senderId != Session.UserId)
+        {
+            Nav.NavigateTo($"/PrivateChat/{senderId}/{senderName}/{Id}");
+        }
+    }
+
+    private async Task HandleKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SendComment();
+        }
+    }
+}
+

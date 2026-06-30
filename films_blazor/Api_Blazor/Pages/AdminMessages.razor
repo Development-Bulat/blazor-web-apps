@@ -1,0 +1,220 @@
+@page "/Admin/Messages"
+@using Api_Blazor.ApiRequest.Model
+@using Microsoft.AspNetCore.SignalR.Client
+@inject Api_Blazor.ApiRequest.RequestApi ApiService
+@inject Api_Blazor.ApiRequest.ChatService ChatService
+@inject ApiSettings ApiSettings
+@inject UserSession Session
+@inject NavigationManager Nav
+@implements IDisposable
+<div class="container-fluid py-3">
+    <button class="btn btn-sm btn-secondary mb-3" @onclick='() => Nav.NavigateTo("/Films")'>Назад</button>
+    <h3>Панель модерации</h3>
+
+    @if (allMessages != null)
+    {
+        @foreach (var chatGroup in allMessages.GroupBy(m => m.id_Film.HasValue ? $"Фильм: {m.FilmName}" : "Личные сообщения"))
+        {
+            var isPrivate = chatGroup.Any(m => !m.id_Film.HasValue);
+            
+            <h5 class="p-2 bg-dark text-white mb-0 mt-4">@chatGroup.Key</h5>
+            <table class="table table-bordered mb-0">
+                <thead>
+                    <tr class="table-light">
+                        <th style="width: 150px;">Время</th> 
+                        <th>Отправитель</th>
+                        @if (isPrivate)
+                        {
+                            <th>Получатель</th>
+                        }
+                        <th>Текст</th>
+                        <th>Фото</th>
+                        <th style="width: 180px;">Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var msg in chatGroup)
+                    {
+                        <tr>
+                            <td class="small text-muted">
+                                @msg.Timestamp.ToString("HH:mm:ss") <br/>
+                                <small>@msg.Timestamp.ToString("dd.MM.yyyy")</small>
+                            </td>
+                            <td class="fw-bold">@msg.SenderName</td>
+                            @if (isPrivate)
+                            {
+                                <td>@msg.recipientName</td> 
+                            }
+                            <td>@msg.Content</td>
+                            <td class="text-center">
+                                @if (!string.IsNullOrEmpty(msg.ImageUrl))
+                                {
+                                    <img src="@ApiSettings.ToAbsolute(msg.ImageUrl)" style="max-height: 40px;" />
+                                }
+                            </td>
+                            <td>
+                                <button class="btn btn-warning btn-sm" @onclick="() => StartEdit(msg)">Правка</button>
+                                <button class="btn btn-danger btn-sm" @onclick="() => msgToDelete = msg">Удалить</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</div>
+
+
+@if (msgToEdit != null)
+{
+    <div style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; z-index:100;">
+        <div style="background:white; padding:20px; border-radius:5px; width:450px;">
+            <h6>Редактирование</h6>
+            <textarea class="form-control mb-2" @bind="editContent" rows="3"></textarea>
+            <InputFile OnChange="e => selectedFile = e.File" class="form-control mb-3" />
+            <div class="d-flex justify-content-end gap-2">
+                <button class="btn btn-light" @onclick="() => msgToEdit = null">Отмена</button>
+                <button class="btn btn-success" @onclick="SaveUpdate">Сохранить</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (msgToDelete != null)
+{
+    <div style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; z-index:101;">
+        <div style="background:white; padding:20px; border-radius:5px; text-align:center; min-width:300px;">
+            <p>Удалить сообщение от <br/><b>@msgToDelete.SenderName</b>?</p>
+            <div class="d-flex justify-content-center gap-2">
+                <button class="btn btn-light" @onclick="() => msgToDelete = null">Нет</button>
+                <button class="btn btn-danger" @onclick="ConfirmDelete">Да, удалить</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<AdminMessageContainer>? allMessages;
+    private AdminMessageContainer? msgToEdit;
+    private string editContent = "";
+    private IBrowserFile? selectedFile;
+    
+    private AdminMessageContainer? msgToDelete;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+        
+        await ChatService.Connect(null, Session.UserId, null);
+
+        if (ChatService.Hub != null)
+        {
+            await ChatService.Hub.InvokeAsync("JoinAdminGroup");
+            
+            ChatService.OnMessageReceived += HandleNewMessage;
+            ChatService.Hub.On<int>("MessageDeleted", (id) => {
+                allMessages?.RemoveAll(m => m.id_Message == id);
+                InvokeAsync(StateHasChanged);
+            });
+            
+            ChatService.Hub.On<int, string?, string?>("MessageUpdated", (id, content, img) => {
+                var msg = allMessages?.FirstOrDefault(m => m.id_Message == id);
+                if (msg != null)
+                {
+                    msg.Content = content;
+                    msg.ImageUrl = img;
+                    InvokeAsync(StateHasChanged);
+                }
+            });
+        }
+    }
+
+    private async Task LoadData()
+    {
+        var res = await ApiService.AdminGetAllMessagesAsync(Session.UserId);
+        if (res.status) allMessages = res.data;
+    }
+    
+    private void HandleNewMessage()
+    {
+        var lastMsg = ChatService.ChatMessages.LastOrDefault();
+        
+        if (lastMsg != null && allMessages != null && !allMessages.Any(m => m.id_Message == lastMsg.id_Message))
+        {
+            var adminMsg = new AdminMessageContainer
+            {
+                id_Message = lastMsg.id_Message,
+                Content = lastMsg.Content,
+                ImageUrl = lastMsg.ImageUrl,
+                Timestamp = lastMsg.Timestamp,
+                SenderName = lastMsg.SenderName,
+                id_Sender = lastMsg.id_Sender,
+                id_Film = lastMsg.id_Film,
+                id_Recipient = lastMsg.id_Recipient,
+                FilmName = lastMsg.FilmName,
+                recipientName = lastMsg.recipientName
+            };
+            
+            allMessages.Insert(0, adminMsg); 
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void StartEdit(AdminMessageContainer msg)
+    {
+        msgToEdit = msg;
+        editContent = msg.Content ?? "";
+        selectedFile = null;
+    }
+
+    private async Task SaveUpdate()
+    {
+        if (msgToEdit == null) return;
+        
+        var res = await ApiService.UpdateMessageAsync(msgToEdit.id_Message, editContent, selectedFile, Session.UserId);
+
+        if (res.status && res.data != null)
+        {
+            msgToEdit.Content = res.data.Content;
+            msgToEdit.ImageUrl = res.data.ImageUrl;
+
+            if (ChatService.Hub != null)
+            {
+                await ChatService.Hub.InvokeAsync("NotifyUpdate", 
+                    msgToEdit.id_Message, 
+                    (string?)msgToEdit.Content, 
+                    (string?)msgToEdit.ImageUrl, 
+                    msgToEdit.id_Film, 
+                    (int?)msgToEdit.id_Sender,
+                    msgToEdit.id_Recipient);
+            }
+            msgToEdit = null;
+            selectedFile = null;
+        }
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (msgToDelete == null) return;
+        
+        var res = await ApiService.DeleteMessageAsync(msgToDelete.id_Message, Session.UserId);
+        if (res.status)
+        {
+            if (ChatService.Hub != null)
+            {
+                await ChatService.Hub.InvokeAsync("NotifyDelete", 
+                    msgToDelete.id_Message, 
+                    msgToDelete.id_Film, 
+                    (int?)msgToDelete.id_Sender, 
+                    msgToDelete.id_Recipient);
+            }
+            allMessages?.Remove(msgToDelete);
+        }
+        msgToDelete = null;
+    }
+
+    public void Dispose()
+    {
+        ChatService.OnMessageReceived -= HandleNewMessage;
+    }
+}

@@ -1,0 +1,92 @@
+@page "/Login"
+@using Api_Blazor.ApiRequest.Model
+@inject Api_Blazor.ApiRequest.RequestApi ApiService
+@inject UserSession Session
+@inject NavigationManager Navigation
+
+<div class="container mt-5" style="max-width: 400px;">
+    <div class="card shadow border-0">
+        <div class="card-body p-4">
+            <h3 class="text-center mb-4">Вход</h3>
+            
+            <EditForm Model="@loginModel" OnValidSubmit="HandleLogin">
+                
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <input type="text" 
+                           class="form-control" 
+                           @bind="loginModel.Email" 
+                           placeholder="name@example.com" 
+                           autocomplete="username" 
+                           required />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Пароль</label>
+                    <input type="password" 
+                           class="form-control" 
+                           @bind="loginModel.Password" 
+                           autocomplete="current-password" 
+                           required />
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100 mb-3" disabled="@isLoading">
+                    @if (isLoading)
+                    {
+                        <span class="spinner-border spinner-border-sm"></span>
+                        <span> Вход в систему...</span>
+                    }
+                    else
+                    {
+                        <span>Войти</span>
+                    }
+                </button>
+
+            </EditForm>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-danger mt-2">
+                    @errorMessage
+                </div>
+            }
+
+            <div class="text-center mt-3">
+                <span class="text-muted small">Впервые у нас?</span>
+                <a href="/Reg" class="small text-decoration-none"> Создать аккаунт</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private AuthUser loginModel = new();
+    private string? errorMessage;
+    private bool isLoading;
+
+    @code {
+        private async Task HandleLogin()
+        {
+            errorMessage = null;
+            isLoading = true;
+
+            var response = await ApiService.AuthUserAsync(loginModel);
+        
+            if (response.status && response.data != null)
+            {
+                int id = response.data.userId;
+                
+                Session.UserId = id;
+                Session.RoleId = response.data.roleId;
+                
+                Navigation.NavigateTo("/Films");
+            }
+            else
+            {
+                errorMessage = response.message ?? "Неверный логин или пароль";
+            }
+            isLoading = false;
+        }
+    }
+
+}
